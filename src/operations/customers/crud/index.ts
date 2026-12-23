@@ -32,6 +32,7 @@ import type {
 } from '../../../registry/types.js';
 import { validateJsonValue } from '../../../registry/validator.js';
 import type { BoundedHttpResponse, TransportRequest } from '../../../transport/client.js';
+import { matchesMediaType } from '../../media-type.js';
 import {
   CUSTOMERS_CRUD_BATCH_MAX,
   customersCreateBodySchema,
@@ -55,6 +56,7 @@ export {
 const MAX_SAFE_ID = Number.MAX_SAFE_INTEGER;
 const MAX_LINK_PROPERTIES = 64;
 const JSON_MEDIA_TYPE = 'application/json';
+const HAL_JSON_MEDIA_TYPE = 'application/hal+json';
 const GENERATED_REQUEST_ID_PREFIX = 'amocli-t16b-';
 
 export type CustomerCrudOperationDefinition = {
@@ -161,6 +163,20 @@ function collectionResponse(item: JsonSchema): RegistryResponseProjection {
   };
 }
 
+const batchUpdateResponse = collectionResponse(updateResponseItemSchema);
+
+const singleUpdateResponse: RegistryResponseProjection = {
+  ...batchUpdateResponse,
+  schema: {
+    anyOf: [updateResponseItemSchema, batchUpdateResponse.schema],
+    not: {
+      type: 'object',
+      required: ['id', '_embedded'],
+      properties: { _embedded: { type: 'object', required: ['customers'] } },
+    },
+  },
+};
+
 const definitions: readonly CustomerCrudOperationDefinition[] = [
   {
     id: customersCreateId,
@@ -178,7 +194,7 @@ const definitions: readonly CustomerCrudOperationDefinition[] = [
       body: jsonBody(customersUpdateBodySchema),
       inputSchema: objectSchema({ body: customersUpdateBodySchema }, ['body']),
     },
-    response: collectionResponse(updateResponseItemSchema),
+    response: batchUpdateResponse,
   },
   {
     id: customersUpdateByIdId,
@@ -190,7 +206,7 @@ const definitions: readonly CustomerCrudOperationDefinition[] = [
         'id',
       ]),
     },
-    response: collectionResponse(updateResponseItemSchema),
+    response: singleUpdateResponse,
   },
 ];
 
@@ -540,11 +556,6 @@ export function compileCustomerRequest(
   return request;
 }
 
-function mediaTypeMatches(actual: string | null, expected: string): boolean {
-  if (actual === null) return false;
-  return actual.split(';', 1)[0]?.trim().toLowerCase() === expected.toLowerCase();
-}
-
 function responseError(response: BoundedHttpResponse): NormalizedError | undefined {
   if (response.status >= 200 && response.status < 300) return undefined;
   if (response.status === 400 || response.status === 422) {
@@ -599,8 +610,10 @@ function invalidMutationResponse(
 function responseCustomers(value: unknown): readonly Record<string, unknown>[] {
   if (!isRecord(value)) return [];
   const embedded = value['_embedded'];
-  if (!isRecord(embedded) || !Array.isArray(embedded['customers'])) return [];
-  return embedded['customers'].filter(isRecord);
+  if (isRecord(embedded) && Array.isArray(embedded['customers'])) {
+    return embedded['customers'].filter(isRecord);
+  }
+  return value['id'] === undefined ? [] : [value];
 }
 
 function submittedRequestId(
@@ -678,7 +691,9 @@ export function parseCustomerCrudResponse(
   if (response.body.byteLength === 0) {
     return invalidMutationResponse(definition.id, response, 'response-schema-invalid');
   }
-  if (!mediaTypeMatches(response.headers.get('content-type'), definition.response.mediaType)) {
+  if (
+    !matchesMediaType(response.headers.get('content-type'), JSON_MEDIA_TYPE, HAL_JSON_MEDIA_TYPE)
+  ) {
     return invalidMutationResponse(definition.id, response, 'response-media-type-invalid');
   }
   let value: unknown;
