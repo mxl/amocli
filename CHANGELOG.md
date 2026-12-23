@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- Set `AMOCRM_AUTHOR_USER_ID` to attribute supported changes to an amoCRM user; explicit authors in input take precedence.
+- Run `amocli` and `amocli-mcp` on Windows with `AMOCRM_TOKEN`. Token files, `--input` files and Files transfers are unavailable; use stdin for JSON and keep the state directory private.
+- Fix false errors after creating or updating a customer, adding bonus points, logging a call or linking a single record.
+
 ## 0.6.0
 
 - Set the request rate for `amocli` and `amocli-mcp` with `AMOCRM_MAX_REQUESTS_PER_SECOND`, including CRM and Files requests. Values must be above 0 and below 7; the default stays at 6. Invalid values stop the command before dispatch, and `amocli doctor` reports the variable name.
